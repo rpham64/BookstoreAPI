@@ -1,6 +1,8 @@
+import functools
+import shlex
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol
+from typing import Protocol, Generator
 
 """
 🧩 Task Manager CLI
@@ -48,9 +50,6 @@ dataclass, @property, custom decorator, generator, *args/**kwargs or default arg
 tuple unpacking, f-strings, context manager is optional bonus.
 """
 
-if __name__ == '__main__':
-    # Print my main stuff here
-
 class Priority(Enum):
     LOW = "low"
     MEDIUM = "medium"
@@ -63,6 +62,24 @@ class Task:
     priority: Priority
     done: bool = False
 
+def require_tasks(func):
+    """
+    Wrapper function that wraps other functions
+    Can be applied via @require_tasks on top of functions
+    """
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
+        if len(self.tasks) == 0:
+            print("No tasks yet.")
+            return
+        return func(self, *args, **kwargs)
+    return wrapper
+
+"""
+Protocol in Python is similar to interface in Kotlin
+
+The "..." is a placeholder for the output
+"""
 class TaskManager(Protocol):
     def add(self, title, priority = Priority.MEDIUM) -> None: ...
     def complete(self, task_id) -> None: ...
@@ -90,6 +107,7 @@ class InMemoryTaskManager:  # No inheritance - Use structural subtyping
                 task.done = True
                 return
 
+    @require_tasks
     def list_tasks(self, only_pending=False) -> list[Task]:
         if not only_pending:
             return self.tasks
@@ -97,6 +115,7 @@ class InMemoryTaskManager:  # No inheritance - Use structural subtyping
         pending_tasks = [task for task in self.tasks if not task.done]
         return pending_tasks
 
+    @require_tasks
     def stats(self) -> tuple[int, int, int]:
         total = len(self.tasks)
         done_count = 0
@@ -109,3 +128,58 @@ class InMemoryTaskManager:  # No inheritance - Use structural subtyping
                 pending_count += 1
 
         return total, done_count, pending_count
+
+def high_priority_tasks(manager: InMemoryTaskManager) -> Generator[Task, None, None]:
+    for task in manager.tasks:
+        if task.priority == Priority.HIGH and not task.done:
+            yield task
+
+def main():
+    manager = InMemoryTaskManager()
+
+    while True:
+        command = input("> ").strip()
+        if not command:
+            continue
+
+        parts = shlex.split(command)
+        cmd = parts[0]
+
+        if cmd == "add":
+            title = parts[1]
+            priority_str = parts[2] if len(parts) > 2 else "medium"
+            priority = Priority(priority_str)
+            manager.add(title, priority)
+            task = manager.tasks[-1]
+            print(f"Added: [{task.id}] {task.title} ({task.priority.value})")
+
+        elif cmd == "complete":
+            task_id = int(parts[1])
+            task = next((t for t in manager.tasks if t.id == task_id), None)
+            if task:
+                manager.complete(task_id)
+                print(f"Done: {task.title} ✅")
+
+        elif cmd == "list":
+            for task in manager.list_tasks():
+                status = "✅" if task.done else "❌"
+                print(f"[{task.id}] {status} {task.title} ({task.priority.value})")
+
+        elif cmd == "pending":
+            for task in manager.list_tasks(only_pending=True):
+                print(f"[{task.id}] ❌ {task.title} ({task.priority.value})")
+
+        elif cmd == "high":
+            for task in high_priority_tasks(manager):
+                print(f"[{task.id}] ❌ {task.title} (high)")
+
+        elif cmd == "stats":
+            total, done_count, pending_count = manager.stats()
+            print(f"Total: {total} | Done: {done_count} | Pending: {pending_count}")
+
+        elif cmd == "quit":
+            print("Bye!")
+            break
+
+        else:
+            print(f"Unknown command: {cmd}")
